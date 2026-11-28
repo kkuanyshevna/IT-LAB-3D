@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const N=require('./network-topology.js');
+const C=require('./network-console.js');
 const add=(s,type)=>N.add(s,type,50,50);
 const cable=(s,a,b,ap,bp)=>{
  const result=N.connect(s,a.id,b.id,ap,bp);
@@ -58,4 +59,50 @@ test('bad masks and wrong gateways leave the previous address untouched',()=>{
  assert.equal(N.configure(pc,'eth0',{ip:'192.168.3.7',prefix:'255.0.255.0'}).ok,false);
  assert.equal(N.configure(pc,'eth0',{ip:'192.168.3.7',prefix:'24',gateway:'10.0.0.1'}).ok,false);
  assert.equal(N.formatIP(pc.ports.eth0.ip),'192.168.3.8');
+});
+
+test('DHCP honors a configured pool, supplies DNS and stops when all addresses are used',()=>{
+ const s=N.create(),router=add(s,'router'),sw=add(s,'switch'),first=add(s,'pc'),second=add(s,'pc');
+ cable(s,router,sw);cable(s,sw,first);cable(s,sw,second);
+ ip(router,'G0/0','192.168.1.1','',{dhcp:true,first:'192.168.1.40',last:'192.168.1.40',dns:'192.168.2.10'});
+ assert.ok(N.lease(s,first.id).ok);
+ assert.equal(N.formatIP(first.ports.eth0.ip),'192.168.1.40');
+ assert.equal(N.formatIP(first.dns),'192.168.2.10');
+ assert.match(N.lease(s,second.id).text,/нет свободных/);
+});
+
+test('DNS resolution and HTTP by name depend on the DNS service and usable routes',()=>{
+ const s=N.example(),pc=s.nodes.find(node=>node.type==='pc'),server=s.nodes.find(node=>node.type==='server');
+ const answer=N.test(s,pc.id,'ITLAB.TEST.','http');
+ assert.ok(answer.ok,answer.text);
+ assert.equal(answer.resolved.ip,server.ports.eth0.ip);
+ assert.match(N.resolve(s,pc.id,'missing.test').text,/нет записи/);
+ server.dnsActive=false;
+ assert.match(N.test(s,pc.id,'itlab.test','http').text,/служба DNS выключена/);
+ assert.ok(N.test(s,pc.id,'192.168.20.10','http').ok);
+});
+
+test('router console configures the same interface and link that the topology uses',()=>{
+ const s=N.example(),router=s.nodes.find(node=>node.type==='router'),pc=s.nodes.find(node=>node.type==='pc'),session=C.create();
+ const run=command=>C.run(s,router,session,command);
+ assert.equal(run('shutdown').ok,false);
+ for(const command of ['enable','conf t','interface GigabitEthernet0/1','shutdown'])assert.ok(run(command).ok);
+ assert.equal(N.portStatus(s,router,'G0/1'),'administratively down');
+ assert.equal(N.test(s,pc.id,'192.168.20.10').ok,false);
+ assert.ok(run('ip address 192.168.20.2 255.255.255.0').ok);
+ assert.equal(N.formatIP(router.ports['G0/1'].ip),'192.168.20.2');
+ assert.ok(run('ip address 192.168.20.1 255.255.255.0').ok);
+ assert.ok(run('no shutdown').ok);
+ assert.ok(run('end').ok);
+ assert.match(run('show ip interface brief').text,/G0\/1\s+192\.168\.20\.1\s+up/);
+ assert.ok(N.test(s,pc.id,'192.168.20.10').ok);
+});
+
+test('host console reads the leased parameters and uses the same DNS and ping checks',()=>{
+ const s=N.example(),pc=s.nodes.find(node=>node.type==='pc'),session=C.create();
+ const config=C.run(s,pc,session,'ipconfig /all');
+ assert.match(config.text,/DNS Server\s+192\.168\.20\.10/);
+ assert.match(config.text,/Subnet Mask\s+255\.255\.255\.0/);
+ assert.ok(C.run(s,pc,session,'nslookup itlab.test').ok);
+ assert.ok(C.run(s,pc,session,'ping itlab.test').ok);
 });

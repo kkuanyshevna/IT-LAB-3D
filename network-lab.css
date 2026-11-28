@@ -62,6 +62,7 @@
 #netWires, .net-nodes { position: absolute; inset: 0; }
 #netWires, .net-nodes { pointer-events: none; }
 #netWires line { stroke: #6694ac; stroke-width: 2; stroke-linecap: round; }
+#netWires line.net-link-down { stroke: #aa7a70; stroke-dasharray: 6 6; }
 #netWires line.net-path-ok { stroke: #82dfb5; stroke-width: 4; }
 #netWires line.net-path-fail { stroke: #f1b880; stroke-width: 4; }
 .net-empty {
@@ -177,6 +178,43 @@
 .net-toggle input { accent-color: #8dd7b7; }
 .net-selection { gap: 12px; margin-bottom: 16px; }
 .net-selection h3 { font-size: 16px; color: #e9f3f9; }
+.net-device-tabs, .net-address-mode {
+  display: flex; flex-wrap: wrap; gap: 4px; padding: 3px;
+  border: 1px solid var(--line); border-radius: 7px; background: #0f1d28;
+}
+.net-device-tabs { margin-bottom: 14px; }
+.net-device-tabs button, .net-address-mode button {
+  flex: 1; min-height: 32px; padding: 4px 7px; border-radius: 4px;
+  background: transparent; color: #bbd0dc; font-size: 11px;
+}
+.net-device-tabs button[aria-pressed="true"], .net-address-mode button[aria-pressed="true"] { color: #fee0ac; background: #34342e; }
+.net-fieldset {
+  min-width: 0; margin: 0; padding: 10px; border: 1px solid var(--line);
+  border-radius: 7px; display: grid; gap: 9px;
+}
+.net-fieldset legend { color: #afcad8; font: 11px Consolas,monospace; padding: 0 5px; }
+.net-panel input[readonly] { color: #9fb7c5; background: #1b2d39; }
+.net-port-state {
+  display: flex; justify-content: space-between; padding: 5px 0;
+  font-size: 11px; color: #b2c7d4;
+}
+.net-link-status { margin-left: auto; color: #dbc1ae; font-size: 10px; }
+.net-port-state b, .net-link-status { font-weight: 500; }
+.net-port-state .is-up, .net-link-status.is-up { color: #8ce1b8; }
+.net-pool { margin-top: 0; }
+.net-connected > .net-form { margin-top: 12px; }
+.net-console { border: 1px solid #3b566a; border-radius: 8px; background: #0c1820; }
+.net-console-output {
+  margin: 0; padding: 12px; min-height: 165px; max-height: 42vh; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.55 Consolas,monospace; color: #cde5d6;
+}
+#netCommand {
+  display: flex; align-items: center; gap: 6px; padding: 6px; border-top: 1px solid var(--line);
+}
+#netCommand code { color: #97dfb9; font-size: 11px; white-space: nowrap; }
+#netCommand input { min-width: 0; font-family: Consolas,monospace; }
+#netCommand button { padding-inline: 9px; }
+.net-console-help { margin-top: 10px; }
 .net-connected, .net-details, .net-test-result { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .net-details summary, .net-connected h4 { font-size: 12px; color: #c3d8e4; }
 .net-details summary { cursor: pointer; padding-bottom: 8px; }
@@ -185,7 +223,7 @@
 .net-port-list small { display: block; color: #aac2d1; }
 .net-port-list button, .net-static-route button { padding: 3px 10px; font-size: 18px; }
 .net-remove { margin-top: 10px; color: #e4a79e; }
-.net-notice { margin-top: 10px; }
+.net-notice { margin: 0 0 10px; }
 .net-notice:empty { display: none; }
 .net-notice.is-ok, .net-test-result.is-ok strong { color: #8ce1b8; }
 .net-notice.is-fail, .net-test-result.is-fail strong { color: #f0be93; }

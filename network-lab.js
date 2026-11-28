@@ -1,6 +1,6 @@
 (()=>{
  'use strict';
- const N=window.ITLAB_TOPOLOGY,root=document.getElementById('networkLab');
+ const N=window.ITLAB_TOPOLOGY,C=window.ITLAB_NET_CONSOLE,root=document.getElementById('networkLab');
  const find=id=>root.querySelector('#'+id);
  const stage=find('netStage'),nodes=find('netNodes'),wires=find('netWires'),panel=find('netPanel');
  const esc=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -8,6 +8,8 @@
  const title=(node)=>N.types[node.type].name+' '+node.serial;
  const creationPoints=[[50,27],[29,55],[20,80],[76,58],[71,29],[51,71],[22,29],[82,81],[52,49]];
  let state=N.create(),selected=null,activePort=null,connecting=null,tab='settings',notice=null,result=null,drag=null,suppressClick=false;
+ let deviceTab='parameters',addressMode='manual';
+ const consoles=new Map();
  let options={source:'',destination:'',service:'ping'};
  const current=()=>N.getNode(state,selected);
  const option=(value,text,chosen)=>`<option value="${esc(value)}"${value===chosen?' selected':''}>${esc(text)}</option>`;
@@ -18,7 +20,8 @@
   const lit=new Set(result?.path||[]);
   wires.innerHTML=state.links.map(link=>{
    const a=N.getNode(state,link.a.node),b=N.getNode(state,link.b.node);
-   return `<line class="${lit.has(link.id)?result.ok?'net-path net-path-ok':'net-path net-path-fail':''}" x1="${a.x}%" y1="${a.y}%" x2="${b.x}%" y2="${b.y}%"></line>`;
+   const appearance=lit.has(link.id)?result.ok?'net-path net-path-ok':'net-path net-path-fail':N.linkUp(state,link)?'':'net-link-down';
+   return `<line class="${appearance}" x1="${a.x}%" y1="${a.y}%" x2="${b.x}%" y2="${b.y}%"></line>`;
   }).join('');
  }
  function renderStage(){
@@ -32,7 +35,7 @@
   nodes.innerHTML=state.nodes.map(node=>{
    const ip=Object.values(node.ports).find(port=>port.ip!==null);
    const label=node.type==='router'?'L3':node.type==='switch'?'L2':ip?addr(ip.ip):'IPv4';
-   const linked=state.links.some(link=>link.a.node===node.id||link.b.node===node.id);
+   const linked=Object.keys(node.ports).some(port=>N.portStatus(state,node,port)==='up');
    return `<button type="button" class="net-node" data-net-node="${node.id}" style="left:${node.x}%;top:${node.y}%" aria-pressed="${node.id===selected}" ${connecting?.from===node.id?'data-cable-source':''}>
      ${icon(node.type)}<span><strong>${title(node)}</strong><small>${label}</small></span><i class="net-link-dot${linked?' is-linked':''}" aria-hidden="true"></i>
     </button>`;
@@ -43,27 +46,46 @@
   const linked=state.links.flatMap(link=>{
    if(link.a.node!==node.id&&link.b.node!==node.id)return [];
    const [local,far]=link.a.node===node.id?[link.a,link.b]:[link.b,link.a];
-   return [{id:link.id,local:local.port,remote:far.port,peer:N.getNode(state,far.node)}];
+   return [{id:link.id,local:local.port,remote:far.port,peer:N.getNode(state,far.node),up:N.linkUp(state,link)}];
   });
   if(!linked.length)return '<p class="net-muted">Кабели не подключены.</p>';
-  return '<ul class="net-port-list">'+linked.map(link=>`<li><span><b>${link.local}</b><small>${title(link.peer)} · ${link.remote}</small></span><button type="button" class="quiet" data-net-disconnect="${link.id}" title="Отсоединить кабель" aria-label="Отсоединить кабель">×</button></li>`).join('')+'</ul>';
+  return '<ul class="net-port-list">'+linked.map(link=>`<li><span><b>${link.local}</b><small>${title(link.peer)} · ${link.remote}</small></span><span class="net-link-status ${link.up?'is-up':''}">${link.up?'Есть связь':'Нет связи'}</span><button type="button" class="quiet" data-net-disconnect="${link.id}" title="Отсоединить кабель" aria-label="Отсоединить кабель">×</button></li>`).join('')+'</ul>';
  }
  function field(name,label,value,placeholder='',extra=''){
   return `<label>${label}<input name="${name}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false" ${extra}></label>`;
  }
- function renderConfig(node){
-  if(!node)return '<p class="net-muted">Выбери устройство на схеме, чтобы открыть настройки.</p>';
+ const statusLabels={up:'Есть связь',down:'Нет связи','administratively down':'Отключён'};
+ const checked=value=>value?' checked':'';
+ function renderParameters(node){
   const isRouter=node.type==='router';
-  const port=activePort||Object.keys(node.ports)[0],config=node.ports[port];
-  const portPicker=isRouter?`<label>Интерфейс<select id="netInterface">${Object.keys(node.ports).map(id=>option(id,id,port)).join('')}</select></label>`:'';
-  const ipv4=node.type==='switch'?'<p class="net-muted">Коммутатор передаёт кадры между портами. IPv4 для этой работы не нужен.</p>':
-   `<form id="netConfig" class="net-form">
-    ${portPicker}${field('ip','IPv4-адрес',addr(config.ip),'192.168.10.1')}
-    ${field('prefix','Маска или префикс',config.prefix,'24','required')}
-    ${isRouter?`<label class="net-toggle"><input type="checkbox" name="dhcp"${config.dhcp?' checked':''}> DHCP на интерфейсе</label>`:field('gateway','Шлюз',addr(node.gateway),'192.168.10.1')}
-    ${node.type==='server'?`<label class="net-toggle"><input type="checkbox" name="http"${node.http?' checked':''}> HTTP-сервер</label>`:''}
-    <div class="net-row"><button type="submit" class="primary">Сохранить</button>${isRouter?'':'<button type="button" id="netDhcp" class="secondary">Получить IP по DHCP</button>'}</div>
-   </form>`;
+  const isHost=node.type==='pc'||node.type==='server';
+  const port=activePort,config=node.ports[port];
+  const status=N.portStatus(state,node,port);
+  const portPicker=isHost?'':`<label>Интерфейс<select id="netInterface">${Object.keys(node.ports).map(id=>option(id,id,port)).join('')}</select></label>`;
+  const stateLabel=`<div class="net-port-state"><code>${port}</code><b class="${status==='up'?'is-up':''}">${statusLabels[status]}</b></div>`;
+  const mode=isHost?`<div class="net-address-mode" role="group" aria-label="Назначение IPv4">
+   <button type="button" data-net-address-mode="manual" aria-pressed="${addressMode==='manual'}">Статический</button>
+   <button type="button" data-net-address-mode="dhcp" aria-pressed="${addressMode==='dhcp'}">DHCP</button></div>`:'';
+  const automatic=isHost&&addressMode==='dhcp',readOnly=automatic?'readonly':'';
+  const address=node.type==='switch'?'':`<fieldset class="net-fieldset"><legend>IPv4</legend>
+   ${field('ip','IPv4-адрес',addr(config.ip),isRouter?'192.168.10.1':'192.168.10.10',readOnly)}
+   ${field('prefix','Маска подсети',N.maskText(config.prefix),'255.255.255.0',readOnly)}
+   ${isHost?field('gateway','Шлюз по умолчанию',addr(node.gateway),'192.168.10.1',readOnly)+field('dns','DNS-сервер',addr(node.dns),'192.168.20.10',readOnly):''}
+  </fieldset>`;
+  const pool=isRouter?`<details id="netPool" class="net-details net-pool"${config.dhcp?' open':''}><summary>Диапазон DHCP</summary>
+   <label class="net-toggle"><input type="checkbox" name="dhcp"${checked(config.dhcp)}> DHCP на интерфейсе</label>
+   <div class="net-form">
+    ${field('first','Первый адрес',addr(config.pool?.first),'Автоматически')}
+    ${field('last','Последний адрес',addr(config.pool?.last),'Автоматически')}
+    ${field('dns','DNS для клиентов',addr(config.pool?.dns),'192.168.20.10')}
+   </div></details>`:'';
+  const settings=`<form id="netConfig" class="net-form">
+   ${portPicker}${stateLabel}${mode}${address}
+   ${isHost?'':`<label class="net-toggle"><input type="checkbox" name="enabled"${checked(config.enabled)}> Порт включён</label>`}
+   ${pool}
+   <div class="net-row">${automatic?`<button type="button" id="netDhcp" class="primary">Обновить аренду DHCP</button>`:
+    `<button type="submit" class="primary">Сохранить</button>`}</div>
+  </form>`;
   const routes=isRouter?`<details class="net-details" id="netRoutes"><summary>Статические маршруты <b>${node.routes.length}</b></summary>
    ${node.routes.map((route,index)=>`<div class="net-static-route"><code>${addr(route.subnet)}/${route.prefix} → ${addr(route.via)}</code><button type="button" class="quiet" data-net-route-remove="${index}" aria-label="Удалить маршрут">×</button></div>`).join('')}
    <form id="netRoute" class="net-form">
@@ -72,9 +94,44 @@
     ${field('via','Следующий роутер','','10.0.0.2','required')}
     <button type="submit" class="secondary">Добавить маршрут</button>
    </form></details>`:'';
-  return `<div class="net-selection">${icon(node.type)}<h3>${title(node)}</h3></div>${ipv4}${routes}
+  return `${settings}${routes}
    <section class="net-connected"><h4>Подключения</h4>${cableList(node)}</section>
    <button type="button" id="netRemove" class="quiet net-remove">Удалить устройство</button>`;
+ }
+ function renderServices(node){
+  const records=node.records.map((record,index)=>`<div class="net-static-route"><code>${esc(record.name)} → ${addr(record.ip)}</code><button type="button" class="quiet" data-net-dns-remove="${index}" aria-label="Удалить запись DNS">×</button></div>`).join('');
+  return `<form id="netServices" class="net-form">
+   <label class="net-toggle"><input type="checkbox" name="http"${checked(node.http)}> HTTP-сервер</label>
+   <label class="net-toggle"><input type="checkbox" name="dnsActive"${checked(node.dnsActive)}> DNS-сервер</label>
+   <button type="submit" class="primary">Сохранить службы</button>
+  </form>
+  <section class="net-connected"><h4>Записи DNS (A)</h4>${records}
+   <form id="netDns" class="net-form">
+    ${field('name','Доменное имя','','itlab.test','required maxlength="253"')}
+    ${field('ip','IPv4-адрес','','192.168.20.10','required')}
+    <button type="submit" class="secondary">Добавить запись</button>
+   </form>
+  </section>`;
+ }
+ function consoleFor(node){
+  if(!consoles.has(node.id))consoles.set(node.id,{session:C.create(),log:[],history:[],index:0});
+  return consoles.get(node.id);
+ }
+ function renderConsole(node){
+  const consoleView=consoleFor(node);
+  const label=C.prompt(node,consoleView.session);
+  const help=node.type==='pc'||node.type==='server'?'ipconfig /all':'show ip interface brief';
+  return `<div class="net-console">
+   <pre class="net-console-output" role="log" data-i18n-skip>${esc(consoleView.log.join('\n'))}</pre>
+   <form id="netCommand"><code aria-hidden="true">${esc(label)}</code><input name="command" placeholder="${help}" aria-label="Команда" autocomplete="off" spellcheck="false" maxlength="180"><button type="submit" class="secondary" aria-label="Выполнить команду">↵</button></form>
+  </div><p class="net-muted net-console-help">Введи ? для списка команд. Стрелки вверх и вниз листают историю.</p>`;
+ }
+ function renderConfig(node){
+  if(!node)return '<p class="net-muted">Выбери устройство на схеме, чтобы открыть настройки.</p>';
+  const sections=[['parameters','Параметры'],...(node.type==='server'?[['services','Службы']]:[]),['console','Консоль']];
+  return `<div class="net-selection">${icon(node.type)}<h3>${title(node)}</h3></div>
+   <div class="net-device-tabs" role="group" aria-label="Разделы устройства">${sections.map(([id,label])=>`<button type="button" data-net-section="${id}" aria-pressed="${deviceTab===id}">${label}</button>`).join('')}</div>
+   ${deviceTab==='console'?renderConsole(node):deviceTab==='services'?renderServices(node):renderParameters(node)}`;
  }
  function renderConnection(){
   if(!connecting.from)return '<p class="net-muted">Нажми на первое устройство.</p>';
@@ -86,29 +143,31 @@
  }
  function renderCheck(){
   const hosts=state.nodes.filter(node=>node.type==='pc'||node.type==='server');
-  const destinations=state.nodes.flatMap(node=>Object.values(node.ports).filter(config=>config.ip!==null).map(config=>({ip:addr(config.ip),name:title(node)})));
+  const addresses=state.nodes.flatMap(node=>Object.values(node.ports).filter(config=>config.ip!==null).map(config=>({value:addr(config.ip),name:title(node)})));
+  const names=new Set(state.nodes.filter(node=>node.dnsActive).flatMap(node=>node.records.map(record=>record.name)));
   const source=hosts.some(node=>node.id===options.source)?options.source:hosts[0]?.id;
   return `<form id="netTest" class="net-form">
    <label>Отправитель<select name="source">${hosts.length?hosts.map(node=>option(node.id,title(node),source)).join(''):'<option value="">Добавь ПК или сервер</option>'}</select></label>
-   <label>IPv4 назначения<input name="destination" list="netTargets" placeholder="192.168.20.10" value="${esc(options.destination)}" autocomplete="off" required></label>
-   <datalist id="netTargets">${destinations.map(device=>`<option value="${device.ip}">${esc(device.name)}</option>`).join('')}</datalist>
-   <label>Проверка<select name="service">${option('ping','Ping (ICMP)',options.service)}${option('http','HTTP',options.service)}</select></label>
+   <label>Адрес или домен назначения<input name="destination" list="netTargets" placeholder="192.168.20.10 или itlab.test" value="${esc(options.destination)}" autocomplete="off" required></label>
+   <datalist id="netTargets">${addresses.map(device=>`<option value="${device.value}">${esc(device.name)}</option>`).join('')}${[...names].map(name=>option(name,name)).join('')}</datalist>
+   <label>Проверка<select name="service">${option('ping','Ping (ICMP)',options.service)}${option('http','HTTP',options.service)}${option('dns','DNS',options.service)}</select></label>
    <button type="submit" class="primary" ${hosts.length?'':'disabled'}>Запустить проверку</button>
   </form>
-  ${result?`<div class="net-test-result ${result.ok?'is-ok':'is-fail'}" role="status"><strong>${result.ok?'Ответ получен':'Проверка не прошла'}</strong><p>${esc(result.text)}</p></div>`:''}`;
+  ${result?`<div class="net-test-result ${result.ok?'is-ok':'is-fail'}" role="status"><strong>${result.ok?'Ответ получен':'Проверка не прошла'}</strong>${result.resolved?`<p>${esc(result.resolved.text)}</p>`:''}<p>${esc(result.text)}</p></div>`:''}`;
  }
  function renderPanel(keepRoutes=false){
   find('netSettings').setAttribute('aria-selected',String(tab==='settings'));
   find('netCheck').setAttribute('aria-selected',String(tab==='check'));
   const markup=connecting?renderConnection():tab==='settings'?renderConfig(current()):renderCheck();
-  panel.innerHTML=markup+`<p class="net-notice ${notice?.ok?'is-ok':'is-fail'}" role="status">${notice?esc(notice.text):''}</p>`;
+  panel.innerHTML=`<p class="net-notice ${notice?.ok?'is-ok':'is-fail'}" role="status">${notice?esc(notice.text):''}</p>`+markup;
   const routes=find('netRoutes');if(keepRoutes&&routes)routes.open=true;
+  const output=panel.querySelector('.net-console-output');if(output)output.scrollTop=output.scrollHeight;
  }
  function render(){renderStage();renderPanel();}
  function select(node){
   if(!node)return;
-  selected=node.id;activePort=Object.keys(node.ports)[0];
-  tab='settings';notice=null;
+  selected=node.id;activePort=Object.keys(node.ports)[0];deviceTab='parameters';addressMode=node.ports[activePort].method;
+  tab='settings';notice=null;panel.scrollTop=0;
  }
  function report(out,keepRoutes=false){
   notice=out;
@@ -132,6 +191,7 @@
  }
  function reset(next){
   state=next;
+  consoles.clear();
   selected=null;activePort=null;connecting=null;tab='settings';notice=result=null;
   options={source:'',destination:'',service:'ping'};
   if(state.nodes.length){
@@ -140,10 +200,55 @@
   }
   render();
  }
+ function requestAddress(){
+  const node=current(),port=node.ports.eth0;
+  if(port.method!=='dhcp'){
+   Object.assign(port,{ip:null,method:'dhcp'});
+   node.gateway=node.dns=null;
+  }
+  addressMode='dhcp';
+  const outcome=N.lease(state,selected);
+  edit();report(outcome);
+ }
+ function runCommand(command){
+  const node=current(),view=consoleFor(node);
+  const cmd=command.trim();
+  if(!cmd)return;
+  const prefix=C.prompt(node,view.session);
+  const outcome=C.run(state,node,view.session,cmd);
+  if(outcome.clear)view.log=[];
+  else{
+   const entry=prefix+' '+cmd;
+   const output=outcome.text?window.ITLAB_I18N.translate(outcome.text):'';
+   view.log.push(entry+(output?'\n'+output:''));
+   if(view.log.length>100)view.log.shift();
+   if(outcome.changed||outcome.path)state.log.push(entry+(outcome.text?' · '+outcome.text:''));
+  }
+  view.history.push(cmd);
+  if(view.history.length>100)view.history.shift();
+  view.index=view.history.length;
+  if(outcome.changed)edit();
+  if(outcome.path)result=outcome;
+  render();
+  find('netCommand').elements.command.focus();
+ }
  root.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if(!button||!root.contains(button))return;
-  const {netAdd,netNode,netDisconnect,netRouteRemove}=button.dataset;
+  const {netAdd,netNode,netDisconnect,netRouteRemove,netSection,netAddressMode,netDnsRemove}=button.dataset;
+  if(netSection){
+   deviceTab=netSection;notice=null;renderPanel();panel.scrollTop=0;
+   if(netSection==='console')find('netCommand').elements.command.focus();
+   return;
+  }
+  if(netAddressMode){
+   if(netAddressMode==='dhcp'&&addressMode!=='dhcp')requestAddress();
+   if(netAddressMode==='manual'){addressMode='manual';notice=null;renderPanel();}
+   return;
+  }
+  if(netDnsRemove!==undefined){
+   current().records.splice(Number(netDnsRemove),1);edit();report({ok:true,text:'Запись DNS удалена.'});return;
+  }
   if(netAdd){
    const point=creationPoints.find(([x,y])=>state.nodes.every(node=>Math.hypot(x-node.x,y-node.y)>11));
    const index=state.nodes.length;
@@ -167,11 +272,8 @@
    case 'netErase':
     if(window.confirm(window.ITLAB_I18N.translate('Очистить топологию и настройки?')))reset(N.create());break;
    case 'netRemove':
-    N.remove(state,selected);selected=null;activePort=null;edit();report({ok:true,text:'Устройство удалено.'});break;
-   case 'netDhcp':{
-    const outcome=N.lease(state,selected);
-    edit();report(outcome);break;
-   }
+    consoles.delete(selected);N.remove(state,selected);selected=null;activePort=null;edit();report({ok:true,text:'Устройство удалено.'});break;
+   case 'netDhcp':requestAddress();break;
   }
  });
  root.addEventListener('change',event=>{
@@ -181,20 +283,34 @@
  root.addEventListener('submit',event=>{
   event.preventDefault();
   const form=event.target,values=Object.fromEntries(new FormData(form));
+  if(form.id==='netCommand'){runCommand(values.command);return;}
   if(form.id==='netTest'){
    options=values;
-   result=N.test(state,values.source,values.destination,values.service);
+   result=values.service==='dns'?N.resolve(state,values.source,values.destination):N.test(state,values.source,values.destination,values.service);
    state.log.push(result.text);notice=null;render();
-  }else if(form.id==='netConfig'||form.id==='netRoute'){
+  }else if(form.id==='netServices'){
+   Object.assign(current(),{http:values.http==='on',dnsActive:values.dnsActive==='on'});
+   edit();report({ok:true,text:'Службы сохранены.'});
+  }else if(form.id==='netConfig'||form.id==='netRoute'||form.id==='netDns'){
    const route=form.id==='netRoute';
-   const outcome=route?N.addRoute(current(),values):N.configure(current(),activePort,values);
+   if(form.id==='netConfig'&&addressMode==='dhcp'){requestAddress();return;}
+   const settings={...values,enabled:form.elements.enabled?values.enabled==='on':undefined};
+   const outcome=route?N.addRoute(current(),values):form.id==='netDns'?N.dnsRecord(current(),values):N.configure(current(),activePort,settings);
    if(outcome.ok){edit();report(outcome,route||find('netRoutes')?.open);}
    else{
     notice=outcome;state.log.push(outcome.text);
     const feedback=panel.querySelector('.net-notice');
     feedback.className='net-notice is-fail';feedback.textContent=outcome.text;
+    feedback.scrollIntoView({block:'nearest'});
    }
   }
+ });
+ root.addEventListener('keydown',event=>{
+  if(event.target.form?.id!=='netCommand'||!['ArrowUp','ArrowDown'].includes(event.key))return;
+  const view=consoleFor(current());
+  view.index=Math.min(view.history.length,Math.max(0,view.index+(event.key==='ArrowUp'?-1:1)));
+  event.target.value=view.history[view.index]||'';
+  event.preventDefault();
  });
  stage.addEventListener('pointerdown',event=>{
   const element=event.target.closest('[data-net-node]');
