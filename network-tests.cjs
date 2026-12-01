@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const N=require('./network-topology.js');
 const C=require('./network-console.js');
+const W=require('./network-workspace.js');
 const add=(s,type)=>N.add(s,type,50,50);
 const cable=(s,a,b,ap,bp)=>{
  const result=N.connect(s,a.id,b.id,ap,bp);
@@ -105,4 +106,77 @@ test('host console reads the leased parameters and uses the same DNS and ping ch
  assert.match(config.text,/Subnet Mask\s+255\.255\.255\.0/);
  assert.ok(C.run(s,pc,session,'nslookup itlab.test').ok);
  assert.ok(C.run(s,pc,session,'ping itlab.test').ok);
+});
+
+test('access VLANs isolate hosts and matching trunks carry only allowed tags',()=>{
+ const s=N.create(),a=add(s,'switch'),b=add(s,'switch'),pc=add(s,'pc'),server=add(s,'server');
+ cable(s,pc,a);cable(s,a,b,'Fa0/2','Fa0/2');cable(s,b,server,'Fa0/1');
+ ip(pc,'eth0','10.0.0.10');ip(server,'eth0','10.0.0.20');
+ const check=()=>N.test(s,pc.id,'10.0.0.20');
+ assert.ok(check().ok);
+ assert.ok(N.configure(a,'Fa0/1',{vlan:10}).ok);
+ assert.equal(check().ok,false);
+ assert.ok(N.configure(b,'Fa0/1',{vlan:10}).ok);
+ assert.ok(N.configure(a,'Fa0/2',{mode:'trunk',allowed:'10,20'}).ok);
+ assert.ok(N.configure(b,'Fa0/2',{mode:'trunk',allowed:'20'}).ok);
+ assert.equal(check().ok,false);
+ const cli=C.create();
+ for(const command of ['enable','conf t','interface Fa0/2','switchport trunk allowed vlan 10,20'])assert.ok(C.run(s,b,cli,command).ok);
+ assert.ok(check().ok);
+ assert.match(C.run(s,b,cli,'show vlan brief').text,/Fa0\/2\s+trunk\s+10,20/);
+});
+
+test('packet trace describes decisions and follows actual cable direction for DNS and replies',()=>{
+ const s=N.example(),pc=s.nodes[2],server=s.nodes[3];
+ const report=N.test(s,pc.id,'itlab.test','http');
+ assert.ok(report.ok);
+ assert.ok(report.events.some(event=>event.phase==='dns'&&event.kind==='link'));
+ const outgoing=report.events.filter(event=>event.phase==='request'&&event.kind==='link');
+ const incoming=report.events.filter(event=>event.phase==='reply'&&event.kind==='link');
+ assert.equal(outgoing[0].from,pc.id);
+ assert.equal(incoming[0].from,server.id);
+ server.gateway=null;
+ const failure=N.test(s,pc.id,'192.168.20.10');
+ assert.equal(failure.events.at(-1).kind,'error');
+ assert.equal(failure.events.at(-1).phase,'reply');
+ assert.equal(failure.events.at(-1).node,server.id);
+});
+
+test('workspace round trips devices, positions, VLANs, leases, routes, services and connections',()=>{
+ const s=N.example(),router=s.nodes[0],sw=s.nodes[1];
+ assert.ok(N.configure(sw,'Fa0/3',{mode:'trunk',allowed:'10,20'}).ok);
+ assert.ok(N.addRoute(router,{destination:'172.16.0.0',prefix:16,via:'192.168.10.200'}).ok);
+ s.nodes[2].x=18.57;
+ const imported=W.decode(W.encode(s));
+ assert.deepEqual(imported.nodes,s.nodes);
+ assert.deepEqual(imported.links,s.links);
+ assert.ok(N.test(imported,'n3','itlab.test','http').ok);
+ assert.notEqual(N.add(imported,'pc',25,25).id,'n3');
+});
+
+test('workspace import rejects occupied ports and invalid layouts',()=>{
+ const raw=JSON.parse(W.encode(N.example()));
+ raw.links.push(raw.links[0]);
+ assert.throws(()=>W.decode(JSON.stringify(raw)));
+ raw.links.pop();
+ const port=raw.links[0].a.port;
+ raw.links[0].a.port='';
+ assert.throws(()=>W.decode(JSON.stringify(raw)));
+ raw.links[0].a.port=port;
+ raw.nodes[0].x='<script>';
+ assert.throws(()=>W.decode(JSON.stringify(raw)));
+});
+
+test('practice awards completion only for an observed failure followed by the intended repair',()=>{
+ const attempt=W.practice('dns'),values={source:'n3',destination:'itlab.test',service:'http'};
+ const server=attempt.state.nodes.find(node=>node.type==='server');
+ const verify=()=>N.test(attempt.state,values.source,values.destination,values.service);
+ const failed=verify();
+ assert.equal(failed.ok,false);
+ assert.ok(N.dnsRecord(server,{name:'itlab.test',ip:'192.168.20.10'}).ok);
+ W.assess(attempt,values,verify());
+ assert.equal(attempt.complete,false);
+ W.assess(attempt,values,failed);
+ W.assess(attempt,values,verify());
+ assert.equal(attempt.complete,true);
 });

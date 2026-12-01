@@ -92,6 +92,8 @@
 #netWires line.net-link-down { stroke: #aa7a70; stroke-dasharray: 6 6; }
 #netWires line.net-path-ok { stroke: #82dfb5; stroke-width: 4; }
 #netWires line.net-path-fail { stroke: #f1b880; stroke-width: 4; }
+#netWires line.net-path-current { stroke: #f6b971; stroke-width: 4; }
+.net-packet { fill: #ffe0a6; stroke: #5a3d24; stroke-width: 1.5; }
 .net-empty {
   position: absolute;
   inset: 0;
@@ -242,6 +244,29 @@
 #netCommand input { min-width: 0; font-family: Consolas,monospace; }
 #netCommand button { padding-inline: 9px; }
 .net-console-help { margin-top: 10px; }
+.net-port-picks { flex-wrap: wrap; margin-top: 12px; }
+.net-port-picks button { min-width: 58px; }
+.net-practice {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex: 1 1 100%;
+  padding: 10px 12px; border: 1px solid #466c7a; border-radius: 8px; background: #172f3b;
+}
+.net-practice strong { font-size: 13px; }
+.net-practice p { margin: 5px 0; color: #c5d8e4; font-size: 12px; }
+.net-practice small { color: #a2d9ca; font-size: 11px; }
+.net-practice button { flex-shrink: 0; }
+#netExercisesOpen { min-height: 31px; padding: 5px 9px; }
+#netExercises, #netFiles { width: min(92vw,460px); }
+.net-exercise-list { display: grid; gap: 9px; }
+.net-exercise-list button { justify-content: flex-start; }
+.net-simulation { display: grid; gap: 12px; }
+.net-step-head, .net-step-controls { display: flex; align-items: center; gap: 6px; }
+.net-step-head { justify-content: space-between; font-size: 13px; color: #ffcf94; }
+.net-step-head small { font: 12px Consolas,monospace; color: #bad0dd; }
+.net-step { padding: 12px; border: 1px solid #507084; border-radius: 7px; background: #102431; }
+.net-step b { display: block; margin-bottom: 7px; font-size: 12px; }
+.net-step p { color: #c5d9e6; font-size: 12px; line-height: 1.55; }
+.net-step-controls { flex-wrap: wrap; }
+.net-step-controls button { padding-inline: 8px; }
 .net-connected, .net-details, .net-test-result { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .net-details summary, .net-connected h4 { font-size: 12px; color: #c3d8e4; }
 .net-details summary { cursor: pointer; padding-bottom: 8px; }
@@ -268,4 +293,5 @@
   .net-node strong { font-size: 10px; }
   .net-node small { font-size: 8px; }
   .net-panel { overflow: visible; }
+  .net-practice { flex-wrap: wrap; }
 }

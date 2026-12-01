@@ -51,7 +51,7 @@
     config:'interface g0/0\nip route 192.168.20.0 255.255.255.0 10.0.0.2\nexit\nend',
     interface:'ip address 192.168.10.1 255.255.255.0\nshutdown\nno shutdown\nexit\nend'
    };
-   if(node.type==='switch')return yes({user:'enable\nshow interfaces status',exec:'configure terminal\nshow interfaces status\ndisable',config:'interface fa0/1\nexit\nend',interface:'shutdown\nno shutdown\nexit\nend'}[scoped]);
+   if(node.type==='switch')return yes({user:'enable\nshow interfaces status\nshow vlan brief',exec:'configure terminal\nshow vlan brief\ndisable',config:'interface fa0/1\nexit\nend',interface:'switchport mode access\nswitchport access vlan 10\nswitchport mode trunk\nswitchport trunk allowed vlan 10,20\nshutdown\nno shutdown\nexit\nend'}[scoped]);
    return yes(commands[scoped]);
   }
   if(command==='clear'||command==='cls')return {...yes(),clear:true};
@@ -73,6 +73,10 @@
    const routes=node.routes.map(route=>'S  '+N.formatIP(route.subnet)+'/'+route.prefix+' via '+N.formatIP(route.via));
    return yes(['C: Connected   S: Static',...local,...routes].join('\n'));
   }
+  if(show==='show vlan brief'&&node.type==='switch'){
+   const ports=Object.entries(node.ports).map(([name,config])=>name.padEnd(10)+config.mode.padEnd(9)+(config.mode==='trunk'?config.allowed.join(','):config.vlan));
+   return yes(['Interface Mode     VLAN',...ports].join('\n'));
+  }
   if(scoped==='config'&&words[0]==='interface'&&words.length===2){
    const requested=words[1].replace(/^gigabitethernet/,'g').replace(/^fastethernet/,'fa');
    const port=Object.keys(node.ports).find(id=>id.toLowerCase()===requested);
@@ -81,6 +85,14 @@
   }
   if(scoped==='interface'&&(command==='shutdown'||command==='no shutdown')){
    const outcome=N.setPort(node,session.port,command==='no shutdown');
+   return {...outcome,changed:outcome.ok};
+  }
+  if(scoped==='interface'&&node.type==='switch'&&words[0]==='switchport'){
+   const settings=words[1]==='mode'&&words.length===3?{mode:words[2]}:
+    words[1]==='access'&&words[2]==='vlan'&&words.length===4?{vlan:words[3]}:
+    words[1]==='trunk'&&words[2]==='allowed'&&words[3]==='vlan'&&words.length>=5?{allowed:words.slice(4).join('')}:null;
+   if(!settings)return unsupported();
+   const outcome=N.configure(node,session.port,settings);
    return {...outcome,changed:outcome.ok};
   }
   if(scoped==='interface'&&node.type==='router'&&words[0]==='ip'&&words[1]==='address'&&words.length===4){

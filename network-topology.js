@@ -44,7 +44,7 @@
   state.serial[type]=serial;
   const node={
    id:'n'+(++state.sequence),type,serial,x,y,gateway:null,dns:null,http:false,dnsActive:false,records:[],routes:[],
-   ports:Object.fromEntries(types[type].ports.map(id=>[id,{ip:null,prefix:24,enabled:true,dhcp:false,pool:null,method:'manual'}]))
+   ports:Object.fromEntries(types[type].ports.map(id=>[id,{ip:null,prefix:24,enabled:true,dhcp:false,pool:null,method:'manual',mode:'access',vlan:1,allowed:[1]}]))
   };
   state.nodes.push(node);
   return node;
@@ -76,7 +76,13 @@
   const settings=device.ports[port];
   const enabled=input.enabled===undefined?settings.enabled:Boolean(input.enabled);
   if(device.type==='switch'){
-   settings.enabled=enabled;
+   const mode=input.mode??settings.mode;
+   const vlan=Number(input.vlan??settings.vlan);
+   const allowed=input.allowed===undefined?settings.allowed:String(input.allowed).split(',').map(value=>Number(value.trim()));
+   const valid=value=>Number.isInteger(value)&&value>=1&&value<=4094;
+   if(!['access','trunk'].includes(mode)||!valid(vlan)||!allowed.length||allowed.length>100||!allowed.every(valid))
+    return {ok:false,text:'VLAN должен быть числом от 1 до 4094. Для trunk перечисли номера через запятую.'};
+   Object.assign(settings,{enabled,mode,vlan,allowed:[...new Set(allowed)]});
    return {ok:true,text:'Настройки сохранены.'};
   }
   const ipText=(input.ip||'').trim(),gatewayText=(input.gateway||'').trim(),dnsText=(input.dns||'').trim();
@@ -138,20 +144,29 @@
  }
  const endpoint=(node,port)=>({node,port,...node.ports[port]});
  function segment(state,start){
-  const queue=[{node:start.node.id,port:start.port,path:[]}],seen=new Set(),peers=[];
+  const queue=[{node:start.node.id,port:start.port,path:[],vlan:null}],seen=new Set(),peers=[];
   for(const here of queue){
-   const key=here.node+'@'+here.port;
+   const key=here.node+'@'+here.port+'@'+here.vlan;
    if(seen.has(key))continue;
    seen.add(key);
    const link=hasLink(state,here.node,here.port);
    if(!link||!linkUp(state,link))continue;
+   const local=getNode(state,here.node);
+   const output=local.ports[here.port];
+   if(local.type==='switch'&&(output.mode==='trunk'?!output.allowed.includes(here.vlan):output.vlan!==here.vlan))continue;
+   const tag=local.type==='switch'&&output.mode==='trunk'?here.vlan:null;
    const far=link.a.node===here.node?link.b:link.a;
    const node=getNode(state,far.node);
+   const input=node.ports[far.port];
    const path=[...here.path,link.id];
    if(node.type==='switch'){
-    seen.add(node.id+'@'+far.port);
-    for(const port of Object.keys(node.ports))if(port!==far.port)queue.push({node:node.id,port,path});
-   }else if(node.id!==start.node.id)peers.push({...endpoint(node,far.port),path});
+    if(input.mode==='trunk'?tag===null||!input.allowed.includes(tag):tag!==null)continue;
+    const vlan=input.mode==='trunk'?tag:input.vlan;
+    const arrival=node.id+':'+far.port+':'+vlan;
+    if(seen.has(arrival))continue;
+    seen.add(arrival);
+    for(const port of Object.keys(node.ports))if(port!==far.port)queue.push({node:node.id,port,path,vlan});
+   }else if(tag===null&&node.id!==start.node.id)peers.push({...endpoint(node,far.port),path});
   }
   return peers;
  }
@@ -178,26 +193,44 @@
   node.dns=offer.pool?.dns??null;
   return {ok:true,text:'Адрес получен по DHCP.',path:offer.path};
  }
- function trace(state,start,destination){
-  const seen=new Set(),path=[];
+ function trace(state,start,destination,phase){
+  const seen=new Set(),path=[],events=[];
+  const stop=(node,text)=>({ok:false,text,path,events:[...events,{kind:'error',phase,node:node.id,text}]});
   let current=start;
   while(current){
    const node=current.node;
-   if(seen.has(node.id))return {ok:false,text:'Обнаружена петля маршрутизации.',path};
+   if(seen.has(node.id))return stop(node,'Обнаружена петля маршрутизации.');
    seen.add(node.id);
-   if(Object.values(node.ports).some(item=>item.enabled&&item.ip===destination))return {ok:true,path};
+   if(Object.values(node.ports).some(item=>item.enabled&&item.ip===destination))
+    return {ok:true,path,events:[...events,{kind:'arrival',phase,node:node.id,text:'Пакет доставлен.'}]};
    const local=Object.keys(node.ports).map(port=>endpoint(node,port)).filter(item=>item.enabled&&item.ip!==null).sort((a,b)=>b.prefix-a.prefix);
    let target=destination;
    let output=local.find(item=>sameSubnet(item.ip,destination,item.prefix));
    const route=node.type==='router'?node.routes.filter(item=>network(destination,item.prefix)===item.subnet).sort((a,b)=>b.prefix-a.prefix)[0]:null;
    if(!output||route&&route.prefix>output.prefix){
     target=isHost(node)?node.gateway:route?.via;
-    if(target===null||target===undefined)return {ok:false,text:isHost(node)?'Для другой подсети нужен шлюз.':'Роутер не знает маршрут к этой подсети.',path};
+    if(target===null||target===undefined)return stop(node,isHost(node)?'Для другой подсети нужен шлюз.':'Роутер не знает маршрут к этой подсети.');
     output=local.find(item=>sameSubnet(item.ip,target,item.prefix));
    }
-   if(!output)return {ok:false,text:'Следующий шлюз недоступен через настроенные интерфейсы.',path};
+   if(!output)return stop(node,'Следующий шлюз недоступен через настроенные интерфейсы.');
+   events.push({kind:'decision',phase,node:node.id,port:output.port,address:formatIP(target),
+    text:target===destination?'Ищет получателя в подключённой подсети.':isHost(node)?'Ищет шлюз для другой подсети.':'Выбирает следующий переход по таблице маршрутов.'});
    const peer=segment(state,output).find(item=>item.ip===target);
-   if(!peer)return {ok:false,text:'Узел следующего перехода не отвечает. Проверь кабель, порт и адрес.',path};
+   if(!peer){
+    const first=hasLink(state,node.id,output.port);
+    if(first&&linkUp(state,first)){
+     path.push(first.id);
+     events.push({kind:'link',phase,link:first.id,from:node.id,to:first.a.node===node.id?first.b.node:first.a.node,text:'ARP-запрос уходит в локальный сегмент.'});
+    }
+    return stop(node,'Узел следующего перехода не отвечает. Проверь кабель, порт и адрес.');
+   }
+   let from=node.id;
+   for(const id of peer.path){
+    const link=state.links.find(item=>item.id===id);
+    const to=link.a.node===from?link.b.node:link.a.node;
+    events.push({kind:'link',phase,link:id,from,to,text:'Пакет проходит по кабелю.'});
+    from=to;
+   }
    path.push(...peer.path);
    current=peer;
   }
@@ -215,8 +248,8 @@
   const resolver=test(state,sourceId,formatIP(source.dns),'dns');
   if(!resolver.ok)return resolver;
   const record=resolver.target.node.records.find(item=>item.name===name);
-  if(!record)return {ok:false,text:'На DNS-сервере нет записи для этого имени.',path:resolver.path};
-  return {ok:true,text:'DNS · '+name+' → '+formatIP(record.ip),path:resolver.path,ip:record.ip};
+  if(!record)return {ok:false,text:'На DNS-сервере нет записи для этого имени.',path:resolver.path,events:resolver.events};
+  return {ok:true,text:'DNS · '+name+' → '+formatIP(record.ip),path:resolver.path,ip:record.ip,events:resolver.events};
  }
  function test(state,sourceId,address,service='ping'){
   const source=readyHost(state,sourceId);
@@ -235,16 +268,18 @@
   if(!target.enabled)return {ok:false,text:'Интерфейс назначения отключён.',path:[]};
   const from=endpoint(source,'eth0');
   if(entries(state).filter(item=>item.ip===from.ip).length!==1)return {ok:false,text:'На схеме повторяется адрес отправителя.',path:[]};
-  const forward=trace(state,from,destination);
-  if(!forward.ok)return forward;
-  const reverse=trace(state,target,from.ip);
-  if(!reverse.ok)return {ok:false,text:'Пакет дошёл, но ответ не вернулся. Проверь обратный маршрут или шлюз.',path:forward.path};
+  const forward=trace(state,from,destination,service==='dns'?'dns':'request');
+  const events=[...(resolved?.events||[]),...forward.events];
+  if(!forward.ok)return {...forward,events};
   if(service==='http'&&(target.node.type!=='server'||!target.node.http))
-   return {ok:false,text:'Сеть доступна, но HTTP на этом адресе не включён.',path:forward.path};
+   return {ok:false,text:'Сеть доступна, но HTTP на этом адресе не включён.',path:forward.path,events};
   if(service==='dns'&&(target.node.type!=='server'||!target.node.dnsActive))
-   return {ok:false,text:'Указанный узел доступен, но служба DNS выключена.',path:forward.path};
+   return {ok:false,text:'Указанный узел доступен, но служба DNS выключена.',path:forward.path,events};
+  const reverse=trace(state,target,from.ip,service==='dns'?'dns':'reply');
+  events.push(...reverse.events);
+  if(!reverse.ok)return {ok:false,text:'Пакет дошёл, но ответ не вернулся. Проверь обратный маршрут или шлюз.',path:forward.path,events};
   const success=service==='http'?'HTTP 200 OK · Сервер ответил.':'Ping успешен · Ответ получен.';
-  return {ok:true,text:success,path:forward.path,target,resolved};
+  return {ok:true,text:success,path:forward.path,target,resolved,events};
  }
  function example(){
   const state=create();

@@ -2,6 +2,7 @@
  'use strict';
  async function physicalScene(){
   const send=(type,id)=>window.parent.postMessage({type,id},'*');
+  const sendPort=(id,port)=>window.parent.postMessage({type:'itlab-room-port',id,port},'*');
   const stage=document.getElementById('room'),labels=document.getElementById('labels');
   let THREE,OrbitControls,renderer;
   try{
@@ -37,7 +38,7 @@
    wood:standard(0x986943),glass:standard(0x293e50,.28,.12),socket:standard(0x0b121b),
    gold:standard(0xc7b072,.32,.52),blue:standard(0x2f607e),rust:standard(0x755342),
    monitor:glow(0x387d91),monitorOff:glow(0x203746),label:glow(0xa0c7d6),online:glow(0x8ce9ae),offline:glow(0x586c77),
-   cable:standard(0x68afd4,.63),passed:glow(0x83f4ba),failed:glow(0xf4ba7f),down:standard(0xba746e,.68)
+   cable:standard(0x68afd4,.63),passed:glow(0x83f4ba),failed:glow(0xf4ba7f),current:glow(0xffb25f),down:standard(0xba746e,.68)
   };
   const group=()=>new THREE.Group();
   const cube=new THREE.BoxGeometry(1,1,1);
@@ -66,11 +67,11 @@
    box(root,0,h*.33,-d*.37,w-.18,.065,.08,M.steel);
   }
   function socket(root,x,y,z){
-   box(root,x,y,z,.23,.153,.07,M.silver);
-   box(root,x,y,z+.045,.178,.098,.024,M.socket);
-   box(root,x,y+.025,z+.061,.128,.018,.012,M.gold);
+   const frame=box(root,x,y,z,.23,.153,.07,M.silver);
+   const cavity=box(root,x,y,z+.045,.178,.098,.024,M.socket);
+   const contact=box(root,x,y+.025,z+.061,.128,.018,.012,M.gold);
    const led=box(root,x+.079,y+.092,z+.049,.046,.026,.025,M.offline);
-   return {anchor:new THREE.Vector3(x,y,z+.12),led};
+   return {anchor:new THREE.Vector3(x,y,z+.12),led,meshes:[frame,cavity,contact,led]};
   }
   function createDevice(node){
    const root=group(),ports=new Map();
@@ -115,6 +116,14 @@
    button.type='button';button.className='tag';button.dataset.device=node.id;
    button.addEventListener('click',()=>send('itlab-room-select',node.id));
    labels.append(button);
+   for(const [id,port] of ports){
+    const label=document.createElement('button');
+    label.type='button';label.className='tag port-tag';label.dataset.port=id;label.dataset.device=node.id;
+    label.textContent=id;label.hidden=true;
+    label.addEventListener('click',()=>sendPort(node.id,id));
+    labels.append(label);port.label=label;
+    for(const mesh of port.meshes)mesh.userData.port=id;
+   }
    root.userData.device=node.id;
    const outline=new THREE.BoxHelper(root,0xf1c28c);
    outline.material.depthTest=false;outline.material.transparent=true;outline.material.opacity=.8;outline.renderOrder=4;
@@ -125,7 +134,10 @@
   }
   const devices=new Map(),cables=group();
   scene.add(cables);
+  const packet=new THREE.Mesh(new THREE.SphereGeometry(.115,14,12),M.current);
+  packet.visible=false;packet.renderOrder=6;scene.add(packet);
   const cablePaths=new Map();
+  let epoch=null,focusId=null,focusPorts=new Set(),activePacket=null;
   function traceCable(edge){
    const a=devices.get(edge.a.node),b=devices.get(edge.b.node);
    const pointA=a.root.localToWorld(a.ports.get(edge.a.port).anchor.clone());
@@ -152,7 +164,7 @@
     let item=cablePaths.get(edge.id);
     if(!item){
      const mesh=new THREE.Mesh(traceCable(edge),material);
-     cables.add(mesh);item={mesh,coords};cablePaths.set(edge.id,item);
+     cables.add(mesh);item={mesh,coords,from:edge.a.node};cablePaths.set(edge.id,item);
     }else if(item.coords!==coords){
      item.mesh.geometry.dispose();item.mesh.geometry=traceCable(edge);item.coords=coords;
     }
@@ -160,11 +172,14 @@
    }
   }
   function applyLayout(data){
-   const liveIds=new Set(data.nodes.map(node=>node.id));
+   const replaced=epoch!==data.epoch;
+   epoch=data.epoch;
+   const liveIds=new Set(replaced?[]:data.nodes.map(node=>node.id));
    for(const [id,obj] of devices)if(!liveIds.has(id)){
     scene.remove(obj.root,obj.outline);obj.outline.geometry.dispose();obj.outline.material.dispose();
-    obj.button.remove();devices.delete(id);
+    obj.button.remove();for(const port of obj.ports.values())port.label.remove();devices.delete(id);
    }
+   if(replaced)syncCables([]);
    for(const node of data.nodes){
     if(!devices.has(node.id))devices.set(node.id,createDevice(node));
     const obj=devices.get(node.id);
@@ -177,18 +192,42 @@
     if(obj.outline.visible)obj.outline.update();
    }
    syncCables(data.links);
+   if(data.focus&&data.focus!==focusId){
+    const device=devices.get(data.focus);
+    if(device){
+     const target=device.root.position.clone();
+     target.y=device.labelHeight-.45;
+     orbit.target.copy(target);
+     camera.position.copy(target).add(new THREE.Vector3(.48,1.34,Math.max(3.08,3.06/camera.aspect)));
+     orbit.update();
+    }
+   }
+   focusId=data.focus||null;focusPorts=new Set(data.focusPorts);
+   if(!data.packet)activePacket=null;
+   else if(activePacket?.key!==data.packet.key)activePacket={...data.packet,start:performance.now()};
   }
   const projected=new THREE.Vector3();
   const screenPosition=(point,value)=>Math.round((point*.5+.5)*value);
+  function positionTag(button,point,width,height,display){
+   projected.copy(point).project(camera);
+   button.hidden=!display||projected.z<-1||projected.z>1||Math.abs(projected.x)>.96||Math.abs(projected.y)>.95;
+   if(button.hidden)return;
+   const left=screenPosition(projected.x,width)+'px',top=screenPosition(-projected.y,height)+'px';
+   if(button.style.left!==left)button.style.left=left;
+   if(button.style.top!==top)button.style.top=top;
+  }
   function updateLabels(width,height){
-   for(const obj of devices.values()){
-    projected.copy(obj.root.position);projected.y=obj.labelHeight;
-    projected.project(camera);
-    obj.button.hidden=projected.z<-1||projected.z>1||Math.abs(projected.x)>.96||Math.abs(projected.y)>.95;
-    if(obj.button.hidden)continue;
-    const left=screenPosition(projected.x,width)+'px',top=screenPosition(-projected.y,height)+'px';
-    if(obj.button.style.left!==left)obj.button.style.left=left;
-    if(obj.button.style.top!==top)obj.button.style.top=top;
+   for(const [id,obj] of devices){
+    positionTag(obj.button,obj.root.position.clone().setY(obj.labelHeight),width,height,!focusId);
+    let index=0;
+    for(const [name,port] of obj.ports){
+     const visible=id===focusId&&focusPorts.has(name);
+     if(visible){
+      const point=obj.root.localToWorld(port.anchor.clone().add(new THREE.Vector3(0,index%2?.34:.14,.04)));
+      positionTag(port.label,point,width,height,true);
+     }else port.label.hidden=true;
+     index++;
+    }
    }
   }
   function fit(){
@@ -206,14 +245,25 @@
    cursor.set((event.clientX-bounds.left)/bounds.width*2-1,1-(event.clientY-bounds.top)/bounds.height*2);
    picking.setFromCamera(cursor,camera);
    let clicked=picking.intersectObjects([...devices.values()].map(obj=>obj.root),true)[0]?.object;
+   const port=clicked?.userData.port;
    while(clicked&&!clicked.userData.device)clicked=clicked.parent;
-   if(clicked)send('itlab-room-select',clicked.userData.device);
+   if(clicked){
+    const id=clicked.userData.device;
+    if(id===focusId&&port&&focusPorts.has(port))sendPort(id,port);
+    else send('itlab-room-select',id);
+   }
   });
   let active=false,frame=0,width=0,height=0;
-  function draw(){
+  function draw(time){
    frame=0;
    if(!active)return;
    orbit.update();
+   const cable=activePacket&&cablePaths.get(activePacket.id);
+   packet.visible=Boolean(cable);
+   if(cable){
+    const progress=Math.max(0,Math.min(1,(time-activePacket.start)/650));
+    packet.position.copy(cable.mesh.geometry.parameters.path.getPointAt(cable.from===activePacket.from?progress:1-progress));
+   }
    if(width&&height){renderer.render(scene,camera);updateLabels(width,height);}
    frame=requestAnimationFrame(draw);
   }
@@ -246,5 +296,7 @@
    white-space:nowrap;pointer-events:auto;cursor:pointer;box-shadow:0 3px 12px #0006}
   .tag:hover,.tag[aria-pressed="true"],.tag[data-source]{border-color:#fac98c;color:#ffe0b4}
   .tag[data-source]{outline:2px solid #f6c386}
+  .port-tag{border-color:#80e3bf;color:#aef5da;padding:4px 6px}
+  .port-tag::after{content:'';position:absolute;top:100%;left:calc(50% - 3px);border:3px solid transparent;border-top-color:#80e3bf}
  </style>${importMap}</head><body><main id="room"><div id="labels"></div></main><script type="module">(${physicalScene.toString()})();</script></body></html>`;
 })();

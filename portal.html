@@ -15,11 +15,13 @@
      <button type="button" id="netPhysicalView" aria-pressed="false" aria-controls="netPhysical">Физический 3D</button>
     </div>
     <button type="button" class="quiet" id="netExample">Открыть пример</button><button type="button" class="quiet" id="netErase">Очистить</button>
+    <button type="button" class="quiet" id="netFilesOpen">Файл схемы</button><button type="button" class="secondary" id="netExercisesOpen">Задания</button>
    </div>
   </header>
   <div class="net-toolbar">
    <div id="netPalette" class="net-palette" role="group" aria-label="Добавить устройство"></div>
    <button type="button" id="netCable" class="secondary" aria-pressed="false"><span aria-hidden="true">↔</span> Кабель</button>
+   <section id="netPractice" class="net-practice" hidden></section>
   </div>
   <div id="netStage" class="net-stage" aria-label="Схема сети">
    <svg id="netWires" width="100%" height="100%" aria-hidden="true"></svg>
@@ -43,6 +45,17 @@
   </div>
   <div id="netPanel" class="net-panel"></div>
  </aside>
+ <dialog id="netFiles">
+  <div class="dialog-head"><h2>Файл схемы</h2><button type="button" class="icon-btn" id="netFilesClose" aria-label="Закрыть">×</button></div>
+  <p>Своя схема автоматически сохраняется в этом браузере. Файл JSON можно перенести на другой компьютер.</p>
+  <div class="net-row"><button type="button" class="primary" id="netExport">Скачать JSON</button><button type="button" class="secondary" id="netImport">Загрузить JSON</button></div>
+  <input type="file" id="netImportFile" accept=".json,application/json" hidden>
+  <p id="netFileStatus" role="status" hidden></p>
+ </dialog>
+ <dialog id="netExercises">
+  <div class="dialog-head"><h2>Задания по сети</h2><button type="button" class="icon-btn" id="netExercisesClose" aria-label="Закрыть">×</button></div>
+  <div id="netExerciseList" class="net-exercise-list"></div>
+ </dialog>
 </section></main>
 <dialog id="catalogDialog"><div class="dialog-head"><h2>Детали компьютера</h2><button id="closeCatalog" class="icon-btn" aria-label="Закрыть каталог">×</button></div><input id="search" class="search" type="search" placeholder="Найти деталь…" aria-label="Поиск по деталям"><div class="catalog-grid"><div id="parts" class="parts" role="list"></div><article id="partDetail" class="part-detail" aria-live="polite"></article></div></dialog>
 <dialog id="about"><div class="dialog-head"><h2>IT Lab 3D</h2><button id="closeAbout" class="icon-btn" aria-label="Закрыть">×</button></div><p>3D-мастерская для студентов колледжа. Изучайте устройство ПК, собирайте компьютер и настраивайте сеть.</p><p>Модель обобщённая. Анимация показывает функциональные связи; электрические и тепловые процессы не рассчитываются. Сетевой редактор моделирует соединения и передачу данных.</p><p>Без API-ключа работают встроенные подсказки. Если подключить живую модель, вопрос и наблюдаемое состояние стенда отправляются в OpenAI. Разработано с помощью Codex.</p><details><summary>Технические источники</summary><div id="knowledgeSources"></div></details><a href="computer.html" id="standaloneLink" class="quiet">Скачать отдельную 3D-модель ↓</a></dialog>
@@ -73,4 +86,4 @@
     </div>
   </div>
 </aside></div></dialog>
-<script src="engine.js"></script><script src="lab-engine.js"></script><script src="catalog-data.js"></script><script src="tutorial.js"></script><script src="micro-data.js"></script><script src="component-lessons.js"></script><script src="activities.js"></script><script src="viewer-data.js"></script><script src="i18n-data.js"></script><script src="i18n.js"></script><script src="board-routes.js"></script><script src="board-walkthrough.js"></script><script src="assembly-engine.js"></script><script src="assembly-view.js"></script><script src="network-topology.js"></script><script src="network-console.js"></script><script src="network-physical.js"></script><script src="network-lab.js"></script><script src="portal.js"></script></body></html>
+<script src="engine.js"></script><script src="lab-engine.js"></script><script src="catalog-data.js"></script><script src="tutorial.js"></script><script src="micro-data.js"></script><script src="component-lessons.js"></script><script src="activities.js"></script><script src="viewer-data.js"></script><script src="i18n-data.js"></script><script src="i18n.js"></script><script src="board-routes.js"></script><script src="board-walkthrough.js"></script><script src="assembly-engine.js"></script><script src="assembly-view.js"></script><script src="network-topology.js"></script><script src="network-console.js"></script><script src="network-physical.js"></script><script src="network-workspace.js"></script><script src="network-lab.js"></script><script src="portal.js"></script></body></html>
