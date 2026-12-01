@@ -9,7 +9,13 @@
  <div class="net-workspace">
   <header class="net-board-head">
    <h1>Топология сети</h1>
-   <div class="net-board-tools"><button type="button" class="quiet" id="netExample">Открыть пример</button><button type="button" class="quiet" id="netErase">Очистить</button></div>
+   <div class="net-board-tools">
+    <div class="net-view-switch" role="group" aria-label="Вид сети">
+     <button type="button" id="netLogicalView" aria-pressed="true" aria-controls="netStage">Логический 2D</button>
+     <button type="button" id="netPhysicalView" aria-pressed="false" aria-controls="netPhysical">Физический 3D</button>
+    </div>
+    <button type="button" class="quiet" id="netExample">Открыть пример</button><button type="button" class="quiet" id="netErase">Очистить</button>
+   </div>
   </header>
   <div class="net-toolbar">
    <div id="netPalette" class="net-palette" role="group" aria-label="Добавить устройство"></div>
@@ -19,6 +25,14 @@
    <svg id="netWires" width="100%" height="100%" aria-hidden="true"></svg>
    <div id="netNodes" class="net-nodes"></div>
    <div id="netEmpty" class="net-empty"><strong>Добавь первое устройство</strong><span>Выбери его в панели сверху или открой пример сети.</span></div>
+  </div>
+  <div id="netPhysical" class="net-physical" hidden>
+   <iframe id="netPhysicalFrame" title="Физическая 3D-модель сети"></iframe>
+   <p id="netRoomStatus" class="net-room-status" role="status" hidden>Загружается 3D-вид…</p>
+   <div class="net-room-tools">
+    <button type="button" class="secondary" id="netRoomFit" disabled>Сбросить камеру</button>
+    <span>Мышь — поворот · Колесо — зум</span>
+   </div>
   </div>
   <footer class="net-board-footer"><span>Устройства <b id="netDeviceCount">0</b></span><span>Кабели <b id="netCableCount">0</b></span></footer>
  </div>
@@ -59,4 +73,4 @@
     </div>
   </div>
 </aside></div></dialog>
-<script src="engine.js"></script><script src="lab-engine.js"></script><script src="catalog-data.js"></script><script src="tutorial.js"></script><script src="micro-data.js"></script><script src="component-lessons.js"></script><script src="activities.js"></script><script src="viewer-data.js"></script><script src="i18n-data.js"></script><script src="i18n.js"></script><script src="board-routes.js"></script><script src="board-walkthrough.js"></script><script src="assembly-engine.js"></script><script src="assembly-view.js"></script><script src="network-topology.js"></script><script src="network-console.js"></script><script src="network-lab.js"></script><script src="portal.js"></script></body></html>
+<script src="engine.js"></script><script src="lab-engine.js"></script><script src="catalog-data.js"></script><script src="tutorial.js"></script><script src="micro-data.js"></script><script src="component-lessons.js"></script><script src="activities.js"></script><script src="viewer-data.js"></script><script src="i18n-data.js"></script><script src="i18n.js"></script><script src="board-routes.js"></script><script src="board-walkthrough.js"></script><script src="assembly-engine.js"></script><script src="assembly-view.js"></script><script src="network-topology.js"></script><script src="network-console.js"></script><script src="network-physical.js"></script><script src="network-lab.js"></script><script src="portal.js"></script></body></html>

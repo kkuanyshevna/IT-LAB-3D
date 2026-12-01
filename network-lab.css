@@ -24,10 +24,21 @@
 }
 .net-board-head {
   justify-content: space-between;
+  flex-wrap: wrap;
   padding: 17px 20px 13px;
 }
 .net-board-head h1 { font-size: 19px; font-weight: 650; }
-.net-board-tools { gap: 16px; }
+.net-board-tools { flex-wrap: wrap; column-gap: 14px; }
+.net-view-switch {
+  display: flex; gap: 3px; padding: 3px;
+  border: 1px solid var(--line); border-radius: 7px; background: #0e1b26;
+}
+.net-view-switch button {
+  min-height: 30px; padding: 4px 9px; border-radius: 4px;
+  background: transparent; color: #bdd2dd; font-size: 11px;
+}
+.net-view-switch button:hover { background: #23374a; }
+.net-view-switch button[aria-pressed="true"] { color: #ffe0ad; background: #38362e; }
 .net-toolbar {
   justify-content: space-between;
   flex-wrap: wrap;
@@ -59,6 +70,22 @@
     radial-gradient(circle,#42627870 1px,transparent 1.5px) center / 22px 22px,
     linear-gradient(150deg,#152736,#0e1923 75%);
 }
+.net-physical {
+  position: relative; min-height: 290px; overflow: hidden; background: #182536;
+}
+#netPhysicalFrame { display: block; width: 100%; height: 100%; border: 0; }
+.net-room-status {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  width: max-content; max-width: calc(100% - 48px);
+  padding: 10px 14px; border: 1px solid var(--line); border-radius: 7px;
+  background: #0e1b28; color: #dbe8ef; font-size: 12px; text-align: center;
+}
+.net-room-tools {
+  position: absolute; bottom: 13px; left: 14px; right: 14px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  color: #bbd2df; text-shadow: 0 1px 3px #101a22; font-size: 11px; pointer-events: none;
+}
+.net-room-tools button { pointer-events: auto; min-height: 30px; padding: 5px 9px; }
 #netWires, .net-nodes { position: absolute; inset: 0; }
 #netWires, .net-nodes { pointer-events: none; }
 #netWires line { stroke: #6694ac; stroke-width: 2; stroke-linecap: round; }
@@ -234,7 +261,7 @@
 }
 @media(max-width: 760px) {
   .network-lab { height: auto; grid-template-columns: 1fr; }
-  .net-stage { height: 425px; }
+  .net-stage, .net-physical { height: 425px; }
   .net-palette { gap: 5px; }
   .net-palette button { padding-inline: 7px; font-size: 11px; }
   .net-node { min-width: 100px; gap: 4px; padding: 6px; }

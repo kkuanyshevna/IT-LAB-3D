@@ -3,18 +3,60 @@
  const N=window.ITLAB_TOPOLOGY,C=window.ITLAB_NET_CONSOLE,root=document.getElementById('networkLab');
  const find=id=>root.querySelector('#'+id);
  const stage=find('netStage'),nodes=find('netNodes'),wires=find('netWires'),panel=find('netPanel');
+ const physical=find('netPhysical'),roomFrame=find('netPhysicalFrame'),roomStatus=find('netRoomStatus');
  const esc=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
  const addr=ip=>ip===null||ip===undefined?'':N.formatIP(ip);
  const title=(node)=>N.types[node.type].name+' '+node.serial;
  const creationPoints=[[50,27],[29,55],[20,80],[76,58],[71,29],[51,71],[22,29],[82,81],[52,49]];
  let state=N.create(),selected=null,activePort=null,connecting=null,tab='settings',notice=null,result=null,drag=null,suppressClick=false;
  let deviceTab='parameters',addressMode='manual';
+ let view='logical',roomReady=false,importMap=null;
  const consoles=new Map();
  let options={source:'',destination:'',service:'ping'};
  const current=()=>N.getNode(state,selected);
  const option=(value,text,chosen)=>`<option value="${esc(value)}"${value===chosen?' selected':''}>${esc(text)}</option>`;
  const icon=type=>`<span class="net-device-icon net-device-${type}" aria-hidden="true"><i></i></span>`;
  find('netPalette').innerHTML=Object.entries(N.types).map(([type,{name}])=>`<button type="button" data-net-add="${type}">${icon(type)}<span>${name}</span></button>`).join('');
+
+ function roomMessage(data){roomFrame.contentWindow?.postMessage(data,'*');}
+ function syncRoom(){
+  if(!roomReady||view!=='physical'||root.hidden)return;
+  const highlighted=new Set(result?.path||[]);
+  roomMessage({
+   type:'itlab-room-state',active:true,selected,source:connecting?.from,
+   nodes:state.nodes.map(node=>({
+    id:node.id,type:node.type,x:node.x,y:node.y,name:window.ITLAB_I18N.translate(title(node)),
+    ports:Object.keys(node.ports).map(id=>({id,up:N.portStatus(state,node,id)==='up'}))
+   })),
+   links:state.links.map(link=>({...link,up:N.linkUp(state,link),path:highlighted.has(link.id)?result.ok?'passed':'failed':null}))
+  });
+ }
+ function showView(next){
+  view=next;
+  const open=view==='physical';
+  stage.hidden=open;physical.hidden=!open;
+  find('netLogicalView').setAttribute('aria-pressed',String(!open));
+  find('netPhysicalView').setAttribute('aria-pressed',String(open));
+  if(!open){if(roomReady)roomMessage({type:'itlab-room-pause'});return;}
+  if(!roomFrame.hasAttribute('srcdoc')){
+   roomStatus.hidden=false;
+   if(importMap)roomFrame.srcdoc=window.ITLAB_PHYSICAL_FRAME(importMap);
+   else roomStatus.textContent='3D-вид недоступен. Открой логическую схему.';
+  }
+  syncRoom();
+ }
+ window.addEventListener('message',event=>{
+  if(event.source!==roomFrame.contentWindow)return;
+  const {type,id}=event.data||{};
+  if(type==='itlab-room-ready'){
+   roomReady=true;roomStatus.hidden=true;find('netRoomFit').disabled=false;syncRoom();
+  }
+  if(type==='itlab-room-error'){
+   roomStatus.hidden=false;roomStatus.textContent='3D-вид недоступен. Открой логическую схему.';
+  }
+  if(type==='itlab-room-select'&&view==='physical'&&!root.hidden&&N.getNode(state,id))chooseNode(id);
+ });
+ window.addEventListener('itlab-language-change',syncRoom);
 
  function renderWires(){
   const lit=new Set(result?.path||[]);
@@ -41,6 +83,7 @@
     </button>`;
   }).join('');
   renderWires();
+  syncRoom();
  }
  function cableList(node){
   const linked=state.links.flatMap(link=>{
@@ -264,6 +307,9 @@
    current().routes.splice(Number(netRouteRemove),1);edit();report({ok:true,text:'Маршрут удалён.'},true);return;
   }
   switch(button.id){
+   case 'netLogicalView':showView('logical');break;
+   case 'netPhysicalView':showView('physical');break;
+   case 'netRoomFit':if(roomReady)roomMessage({type:'itlab-room-fit'});break;
    case 'netCable':
     connecting=connecting?null:{from:null,port:''};tab='settings';notice=null;render();break;
    case 'netSettings':case 'netCheck':
@@ -339,6 +385,8 @@
  stage.addEventListener('pointercancel',stopDrag);
  stage.addEventListener('pointerleave',event=>{if(drag&&!drag.moved)stopDrag(event);});
  window.ITLAB_NETWORK={
+  setImportMap(value){importMap=value;},
+  hide(){if(roomReady)roomMessage({type:'itlab-room-pause'});},
   show(){render();},
   report(){
    return ['IT Lab 3D · Топология сети','',...state.nodes.map(node=>title(node)+' · '+Object.entries(node.ports).filter(([,port])=>port.ip!==null).map(([id,port])=>id+' '+addr(port.ip)+'/'+port.prefix).join(', ')),

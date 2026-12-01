@@ -34,6 +34,7 @@
   const network=mode==='network';
   $('hardwareLab').hidden=network;
   $('networkLab').hidden=!network;
+  if(!network)networkLab.hide();
   document.body.classList.toggle('workshop-network',network);
   const solo=unaidedAssembly();
   const guide=full&&assemblyView.guided&&assemblyView.following?assembly.nextBuildStep(state):null;
@@ -179,6 +180,7 @@
  window.ITLAB_APP={getState:()=>({...state}),getMode:()=>mode,changeMode,getTutorial:()=>({index:tour,seen:tourSeen,done:tourDone,total:T.length}),startTutorial:startTour};
  const embeddedCSS=`<style>html,body{height:100%;overflow:hidden}main{padding:0;max-width:none;height:100%}#title,#explanation,#status,.detail,footer,main>p{display:none!important}#stage{height:calc(100% - 60px);min-height:0;margin:0;border:0;border-radius:0;background:radial-gradient(ellipse at 50% 40%,#2b414d,#101b27 78%)}.actions{height:60px;padding:9px 14px;align-items:center;border-top:1px solid #2c414f;gap:7px}.actions:empty{display:none}button{font-size:11px;padding:8px 12px;border-radius:6px}#works{display:none}.tag{font-size:11px;background:#142a3ee8;border-color:#8daebc}body[data-exam=true] #toggleLabels,body[data-exam=true] #labels{display:none!important}body[data-assembly=true] :is(#explode,#toggleLabels,#labels){display:none!important}@media(max-width:600px){#stage{height:calc(100% - 96px)}.actions{height:96px}}</style>`;
  const rawViewer=new TextDecoder().decode(Uint8Array.from(atob(window.ITLAB_VIEWER),c=>c.charCodeAt(0)));
+ networkLab.setImportMap(rawViewer.match(/<script type="importmap">[\s\S]*?<\/script>/)?.[0]);
  iframe.srcdoc=rawViewer.replace('</head>',embeddedCSS+'</head>');
  $('standaloneLink').addEventListener('click',e=>{e.preventDefault();const url=URL.createObjectURL(new Blob([rawViewer],{type:'text/html;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='IT-Lab-3D-computer.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
  setTimeout(()=>{if(!ready){$('readyLabel').textContent='Проверь поддержку WebGL';feedback('3D не запустилось. Проверь поддержку WebGL в браузере.',false);}},15000);
